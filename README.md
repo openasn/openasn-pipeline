@@ -61,6 +61,7 @@ PUBLISH=1 ruby pipeline/run.rb   # + upload to the openasn/openasn rolling relea
 OPENASN_EXPORTS=all ruby pipeline/run.rb   # which portable exports to build (see below)
 rake test                        # unit tests (pure logic; no network, no data repo needed)
 rake 'lookup[8.8.8.8]'           # classify an IP against your local build
+rake 'diff[OLD,NEW,OUT]'         # which ranges changed core verdict or origin ASN between two builds
 rake overrides:candidates        # curation aid: writes candidate lists to build/work/
 rake licenses:check              # verify upstream license pins without building
 ```
@@ -70,6 +71,27 @@ Requirements: Ruby ≥ 3.2, Go (version in `tools/rib2origin/go.mod`; stdlib onl
 ### The IP→ASN backbone
 
 Prefix → origin ASN is computed by this repo, not downloaded: `tools/rib2origin` reads one 2-hourly TABLE_DUMP_V2 RIB from each of ten RouteViews collectors (`Sources::ROUTEVIEWS_COLLECTORS`, ~850MB) and keeps an origin only when at least two distinct peer ASes see it (the rules are in the data repo's DECISIONS.md, D-SRC-2 (backbone)). Space that nobody announces stays `unknown`. `OPENASN_RV_RIB_SLOT=YYYYMMDD.HHMM` rebuilds a specific slot. The legacy sapics backbone is still selectable with `OPENASN_BACKBONE=sapics`, but its licence pin has been removed, so such a build fails the licence gate until it is deliberately re-pinned.
+
+### Comparing two builds
+
+`rake 'diff[OLD_DIR,NEW_DIR,OUT_DIR]'` (or `ruby pipeline/tools/build_diff.rb`)
+reports every address range whose verdict or origin ASN differs between two
+builds. Each directory holds one build's `openasn-ipv4.bin`,
+`openasn-ipv6.bin` and `openasn-orgs.bin` (`manifest.json` optional), for
+example a weekly pin and the rolling build:
+
+```bash
+gh release download v2026.10.18 -R openasn/openasn -D /tmp/old -p 'openasn-*.bin' -p manifest.json
+gh release download latest      -R openasn/openasn -D /tmp/new -p 'openasn-*.bin' -p manifest.json
+rake 'diff[/tmp/old,/tmp/new,/tmp/diff]'
+```
+
+It writes `changes.csv.gz` (one row per maximal changed range: old and new
+ASN, verdict and the rule that produced it) and `summary.json` (changed
+ranges and addresses per family, and the verdict transitions ranked by
+addresses). Both builds go through the same projection as the portable
+exports, so a verdict here is the `core_verdict` an SQLite/CSV/MMDB consumer
+reads: Tier A only, never Tier B. The tool fetches and publishes nothing.
 
 ## Portable exports
 
