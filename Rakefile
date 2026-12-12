@@ -126,6 +126,17 @@ task :lookup, [:ip] do |_t, args|
   puts OpenASNPipeline::Classifier.classify(artifact, ip.to_i).to_h.inspect
 end
 
+# Evidence index (operator tooling; not a release asset): for every ASN a
+# data/overrides/ line touches, the line, its effect, the client rule it can
+# surface as, its source URLs and date, pinned to the data repo commit.
+task "evidence:index", [:out] do |_t, args|
+  require_relative "pipeline/tools/evidence_index"
+  abort "usage: rake 'evidence:index[OUT.json]'" unless args[:out]
+  index = OpenASNPipeline::Tools::EvidenceIndex.write(args[:out])
+  puts "#{index['asn_count']} ASNs, #{index['entry_count']} entries -> #{args[:out]} " \
+       "(data repo #{index['data_repo_commit'] || 'not a git checkout'})"
+end
+
 Rake::TestTask.new(:test) do |t|
   t.libs << "pipeline"
   t.test_files = FileList["test/**/*_test.rb"]
