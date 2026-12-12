@@ -31,6 +31,7 @@ The **nightly build workflow lives in the data repo** (`.github/workflows/nightl
 | crosscheck | `pipeline/crosscheck.rb` | ipverse category quality vs the X4B ∪ bad-asn reference set; drift alarms |
 | compile | `pipeline/compile.rb` | flags, corrections, gap-fill via as-ip-blocks, pack OASN v1 + OORG v1 (CC0 names only: `org_names.txt` + Wikidata P3797); CSV `country` CC0 only (`asn_country.txt` + Wikidata P17/P159) |
 | validate | `pipeline/validate.rb` | round-trip re-find, size sanity, ±20% deltas, the spot panel, orgs sentinels + org-count drift (G6) |
+| verdict-move gate | `pipeline/lib/verdict_move_gate.rb` | G9: any network of ≥ `OPENASN_VERDICT_MOVE_MIN_ADDRESSES` IPv4 addresses (default 262,144) whose ASN-level verdict changed since the previous published `asn-categories.csv` with no override line touching it. `OPENASN_VERDICT_MOVE_GATE=warn` (default, never blocks) \| `fail` \| `off` |
 | prepare | `pipeline/publish.rb` | convenience CSV, repo docs, and the source catalogue built ONCE for everything downstream |
 | project + spool | `pipeline/export/project.rb`, `spool.rb` | sweep the native layers into coalesced effective intervals with a core-v1 verdict each |
 | export writers | `pipeline/export/{csv,sqlite,mmdb}.rb` | `openasn.csv.gz`, `openasn.sqlite.gz`, `openasn.mmdb` from that one spool |
