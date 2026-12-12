@@ -126,6 +126,22 @@ task :lookup, [:ip] do |_t, args|
   puts OpenASNPipeline::Classifier.classify(artifact, ip.to_i).to_h.inspect
 end
 
+# Build-to-build change report (operator tooling; downloads and uploads
+# nothing). Each directory holds one build's openasn-ipv4.bin,
+# openasn-ipv6.bin and openasn-orgs.bin (manifest.json optional), e.g. from
+# `gh release download v2026.10.18 -R openasn/openasn`. Writes
+# OUT/changes.csv.gz (ranges whose core verdict or origin ASN changed) and
+# OUT/summary.json.
+task :diff, [:old, :new, :out] do |_t, args|
+  require_relative "pipeline/tools/build_diff"
+  abort "usage: rake 'diff[OLD_DIR,NEW_DIR,OUT_DIR]'" unless args[:old] && args[:new] && args[:out]
+  summary = OpenASNPipeline::Tools::BuildDiff.call(old_dir: args[:old], new_dir: args[:new], output: args[:out])
+  summary["families"].each do |family, stats|
+    puts "#{family}: #{stats['changed_ranges']} changed ranges, #{stats['changed_addresses']} addresses"
+  end
+  puts "wrote #{File.join(args[:out], 'changes.csv.gz')} and summary.json"
+end
+
 Rake::TestTask.new(:test) do |t|
   t.libs << "pipeline"
   t.test_files = FileList["test/**/*_test.rb"]
