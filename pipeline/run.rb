@@ -32,6 +32,7 @@ require_relative "lib/http"
 require_relative "lib/license_gate"
 require_relative "lib/overrides"
 require_relative "lib/drift_gate"
+require_relative "lib/verdict_move_gate"
 require_relative "export/inputs"
 require_relative "export/mode"
 require_relative "export/run"
@@ -97,6 +98,7 @@ module OpenASNPipeline
       compiled  = Compile.run(normalized, http: http, offline: offline,
                               dest: context.candidate_dir, build_ts: context.build_ts)
       artifacts = Validate.run(compiled, previous_stats: previous, baseline_stats: baselines)
+      verdict_move_gate!(compiled, offline: offline)
       unused = reanchor.to_a - DriftGate.reanchored
       if unused.any? && DriftGate.normalize_ack(ENV[DriftGate::ACK_ENV])
         Env.warn("#{DriftGate::REANCHOR_ENV}: #{unused.join(', ')} did not fail and get acked this run - no " \
@@ -155,6 +157,43 @@ module OpenASNPipeline
     # would then quietly diff against a week-old manifest and a real ±20%
     # overnight swing could slip through. Full write-up: pipeline/publish.rb
     # ("Latest badge semantics") and data-repo DECISIONS.md D-REL-1.
+    # G9 (lib/verdict_move_gate.rb): large single-network verdict moves with
+    # no override line, against the previous published asn-categories.csv.
+    # WARN-only unless OPENASN_VERDICT_MOVE_GATE=fail. Skipped offline, loudly.
+    def verdict_move_gate!(compiled, offline:)
+      mode = VerdictMoveGate.mode
+      if offline && mode != "off"
+        Env.warn("OFFLINE: previous asn-categories.csv not fetched - verdict-move gate (G9) will SKIP")
+        return
+      end
+
+      previous_csv = mode == "off" ? nil : previous_asset("asn-categories.csv")
+      VerdictMoveGate.enforce!(VerdictMoveGate.evaluate(
+        previous_csv: previous_csv,
+        flags_by_asn: compiled[:flags_by_asn],
+        addresses_by_asn: VerdictMoveGate.addresses_by_asn(compiled[:base_v4]),
+        overridden: compiled[:overrides].all_asns,
+        org_names: compiled[:org_names].transform_values { |v| v["name"] },
+        mode: mode
+      ))
+    end
+
+    # A small asset of the previous published build (plain HTTP, then the
+    # authenticated gh fallback Crosscheck uses for manifest.json). nil when
+    # neither works: the caller treats that as "no previous build".
+    def previous_asset(name)
+      Http.new.get!("#{release_base_url}#{name}")
+    rescue StandardError => e
+      out = IO.popen(["gh", "release", "download", "latest", "--repo", PUBLISH_REPO, "--pattern", name,
+                      "--output", "-"], err: File::NULL, &:read)
+      return out if out && !out.empty? && $?.success? # rubocop:disable Style/SpecialGlobalVars
+
+      Env.log("previous #{name} unavailable (#{e.message.lines.first&.strip})")
+      nil
+    rescue StandardError
+      nil
+    end
+
     def release_base_url
       ENV.fetch("OPENASN_RELEASE_URL", "#{release_root_url}latest/")
     end
