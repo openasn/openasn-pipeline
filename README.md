@@ -38,6 +38,7 @@ The **nightly build workflow lives in the data repo** (`.github/workflows/nightl
 | validate exports | `pipeline/export/validate.rb` | re-read every export with an independent reader and compare it back to the spool |
 | assemble | `pipeline/publish.rb`, `lib/release_assets.rb` | the explicit release inventory, manifest with provenance, SHA256SUMS |
 | candidate gate | `pipeline/validate.rb` (G7) | the assembled candidate is complete, self-consistent, and still readable by an old native client |
+| catalog gate | `pipeline/lib/catalog_gate.rb` (G10) | reads the completed CSV against both address tables, the name index, compiled fields and manifest counts before upload |
 | publish | `pipeline/publish.rb` | ordered upload: payloads, then SHA256SUMS, then manifest LAST |
 
 A build assembles in a fresh directory it owns (`build/work/candidate/<build_id>/`) and promotes it to `build/dist/` only once every gate has passed, so `build/dist` is the last GOOD build rather than a pile of every build. What ends up in a release is decided by the registry in `lib/release_assets.rb`, never by a directory listing: a file nothing registered is not uploaded, not checksummed and not mirrored, however loudly it sits in the same folder.
