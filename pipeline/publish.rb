@@ -95,21 +95,23 @@ module OpenASNPipeline
     # "asn-categories.csv"): a row is written only for an ASN that is routed
     # in our backbone (it originates a base range in openasn-ipv4/ipv6.bin)
     # OR carries at least one field: an org, a country, a category or role,
-    # or a flag. The candidates are still ipverse's assigned-ASN list, but an
-    # unrouted ASN with nothing to say is no longer written: that row would
-    # only restate a registry assignment. The columns are unchanged.
-    def write_asn_categories_csv(normalized, compiled, dir: DIST_DIR)
+    # or a flag. Start from the compiled evidence. Using the assigned-ASN
+    # list as a filter loses real origins and independently sourced fields
+    # when as-metadata lacks the number. An assignment alone adds no row.
+    def write_asn_categories_csv(_normalized, compiled, dir: DIST_DIR)
       flags_by_asn = compiled[:flags_by_asn]
       org_names = compiled[:org_names] || {}
       countries = compiled[:countries] || {}
-      routed = routed_asns(compiled)
+      flagged = flags_by_asn.filter_map { |asn, flags| asn if flags.nonzero? }
+      asns = routed_asns(compiled).keys.union(flagged, org_names.keys, countries.keys)
+      unless asns.all? { |asn| asn.is_a?(Integer) && asn.between?(1, 0xFFFF_FFFF) }
+        Env.fail_stage!("asn-categories.csv: AS numbers must be positive 32-bit integers")
+      end
       path = File.join(dir, "asn-categories.csv")
       CSV.open("#{path}.tmp", "wb") do |csv|
         csv << %w[asn org country category network_role openasn_flags]
-        normalized[:asn_meta].keys.sort.each do |asn|
-          flags = flags_by_asn[asn]
-          next unless routed.include?(asn) || flags.nonzero? || org_names.key?(asn) || countries.key?(asn)
-
+        asns.sort!.each do |asn|
+          flags = flags_by_asn.fetch(asn, 0)
           csv << [asn, org_names.dig(asn, "name"), countries.dig(asn, "cc"),
                   AsJson::CATEGORY_NAMES[flags & Binary::CATEGORY_MASK],
                   AsJson::ROLE_NAMES[(flags & Binary::ROLE_MASK) >> Binary::ROLE_SHIFT],
