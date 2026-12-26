@@ -15,6 +15,7 @@ group :development, :test do
   # (test/publish_test.rb does). Dev/test group is enough: the nightly
   # workflow invokes the pipeline WITHOUT bundle exec.
   gem "csv"
+  gem "logger" # Ruby 4 ships logger as a bundled gem. env.rb needs it under Bundler.
   gem "minitest", "~> 6.0"
   gem "minitest-reporters", "~> 1.6"
 end

@@ -184,13 +184,16 @@ module OpenASNPipeline
     def previous_asset(name)
       Http.new.get!("#{release_base_url}#{name}")
     rescue StandardError => e
+      Env.log("previous #{name} unavailable over HTTP (#{e.message.lines.first&.strip}), trying gh")
+      previous_asset_via_gh(name)
+    end
+
+    def previous_asset_via_gh(name)
       out = IO.popen(["gh", "release", "download", "latest", "--repo", PUBLISH_REPO, "--pattern", name,
                       "--output", "-"], err: File::NULL, &:read)
-      return out if out && !out.empty? && $?.success? # rubocop:disable Style/SpecialGlobalVars
-
-      Env.log("previous #{name} unavailable (#{e.message.lines.first&.strip})")
-      nil
-    rescue StandardError
+      out if out && !out.empty? && $?.success?
+    rescue SystemCallError => e
+      Env.log("previous #{name} unavailable via gh (#{e.message.lines.first&.strip})")
       nil
     end
 
