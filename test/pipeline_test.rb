@@ -198,19 +198,33 @@ module OpenASNPipeline
       assert_raises(StageFailure) { Overrides.load(@dir) }
     end
 
+    def test_special_use_numbers_cannot_acquire_a_public_identity
+      {
+        "vpn_provider.txt" => "AS64512  # src: https://example.com/",
+        "org_names.txt" => "AS4200000000  Example  # src: https://example.com/",
+        "asn_country.txt" => "AS23456  GB  # src: https://example.com/",
+        "corrections.yml" => "64496: {reason: example, source_url: https://example.com/, date: 2026-07-04}"
+      }.each do |file, content|
+        write(file, content)
+        error = assert_raises(StageFailure, file) { Overrides.load(@dir) }
+        assert_match(/outside the public ASN namespace/, error.message, file)
+        File.unlink(File.join(@dir, file))
+      end
+    end
+
     def test_corrections_yaml_validation
       write("corrections.yml", <<~YAML)
-        64496:
+        64494:
           category: hosting
           reason: "verified mislabel"
           source_url: "https://example.com"
           date: 2026-07-04
       YAML
       o = Overrides.load(@dir)
-      assert_equal "hosting", o.corrections[64_496]["category"]
+      assert_equal "hosting", o.corrections[64_494]["category"]
 
       write("corrections.yml", <<~YAML)
-        64497:
+        64495:
           category: not_a_category
           reason: "r"
           source_url: "u"

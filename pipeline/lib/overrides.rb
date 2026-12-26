@@ -49,6 +49,7 @@ require "set"
 require "yaml"
 require_relative "env"
 require_relative "asjson"
+require_relative "asn"
 require_relative "wikidata_names"
 require_relative "countries"
 
@@ -213,6 +214,12 @@ end
     # VPS), the answer is a corrections.yml entry + honest :unknown, never
     # membership in both lists.
     def sanity_check!
+      # Names and countries don't imply gap-fill membership. Validate their
+      # keys as well without adding them to all_asns.
+      (all_asns | @org_names.keys | @countries.keys).each do |asn|
+        Env.fail_stage!("overrides: AS#{asn} is outside the public ASN namespace") unless Asn.public_number?(asn)
+      end
+
       infra = @sets[:vpn_provider] | @sets[:hosting_extra] | @sets[:enterprise_gateway] | @sets[:cdn]
       conflicts = @sets[:eyeball_confirm] & infra
       return if conflicts.empty?

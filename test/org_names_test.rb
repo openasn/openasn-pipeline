@@ -57,6 +57,15 @@ module OpenASNPipeline
       end
     end
 
+    def test_repeated_rows_cannot_satisfy_the_distinct_public_asn_floor
+      Dir.mktmpdir do |dir|
+        metadata = File.join(dir, "metadata.json")
+        File.write(metadata, "[" + (['{"asn":15169}'] * AsJson::MIN_RECORDS).join(",") + "]")
+        error = assert_raises(StageFailure) { Normalize.parse_as_metadata(metadata) }
+        assert_match(/only 1 distinct public ASNs/, error.message)
+      end
+    end
+
     def test_statement_rules
       names, stats = WikidataNames.parse(json(
         b("Q95", "15169", label: "Google"), b("Q95", "AS396982", label: "Google"),
