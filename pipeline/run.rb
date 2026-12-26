@@ -5,7 +5,8 @@
 #   fetch -> license gate -> normalize -> crosscheck -> compile native
 #     -> validate native -> prepare catalog/docs/provenance -> project/spool
 #     -> export writers -> validate exports -> assemble manifest/checksums
-#     -> validate the complete candidate -> optional publish
+#     -> validate the complete candidate -> check the catalog against it
+#     -> optional publish
 #
 #   ruby pipeline/run.rb            # full build into build/dist/
 #   OFFLINE=1 ruby pipeline/run.rb  # rebuild from cache (dev iteration; gates
@@ -33,6 +34,7 @@ require_relative "lib/license_gate"
 require_relative "lib/overrides"
 require_relative "lib/drift_gate"
 require_relative "lib/verdict_move_gate"
+require_relative "lib/catalog_gate"
 require_relative "export/inputs"
 require_relative "export/mode"
 require_relative "export/run"
@@ -132,6 +134,7 @@ module OpenASNPipeline
                                             crosscheck_stats: crosscheck_stats, exports: exports)
       Validate.candidate!(registry: registry, manifest: manifest, mode: context.mode,
                           dir: context.candidate_dir)
+      CatalogGate.run!(dir: context.candidate_dir, compiled: compiled)
 
       Publish.publish!(manifest, registry, context: context, exports: exports, publishing: publishing)
       [manifest, registry, exports]

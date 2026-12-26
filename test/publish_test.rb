@@ -596,6 +596,24 @@ module OpenASNPipeline
       end
     end
 
+    def test_missing_unrouted_evidence_stops_the_upload_even_when_the_manifest_matches_the_csv
+      compiled = write_native_artifacts
+      compiled[:flags_by_asn][400] = Binary::FLAG_BAD_ASN
+      writer = Publish.method(:write_asn_categories_csv)
+      skip_unrouted = lambda do |normalized, data, dir:|
+        missing = data.merge(flags_by_asn: data[:flags_by_asn].except(400))
+        writer.call(normalized, missing, dir: dir)
+      end
+
+      error = assert_raises(StageFailure) do
+        with_stubs(export_stubs + [[Publish, :write_asn_categories_csv, skip_unrouted]]) do
+          run_sequence(compiled, mode: "none", assets: [])
+        end
+      end
+      assert_match(/G10:.*compiled evidence: AS400/m, error.message)
+      assert_empty @gh
+    end
+
     def test_the_same_sequence_does_reach_the_publisher_when_nothing_fails
       # The control the test above needs to mean anything: the same call,
       # the same stubs, an export mode that asks for no writer at all.
@@ -648,7 +666,9 @@ module OpenASNPipeline
                              export_dir: File.join(@dir, "export"), data_repo_commit: "a" * 40,
                              pipeline_repo_commit: "b" * 40, working_tree_dirty: false)
       Run.assemble_and_publish(context: ctx, compiled: compiled, normalized: { asn_meta: {} },
-                               artifacts: PublishCandidateTest::ARTIFACTS,
+                               # Counts read from the files, as Validate.run supplies them.
+                               artifacts: { ipv4: Binary::Artifact.new(compiled[:v4_path]),
+                                            ipv6: Binary::Artifact.new(compiled[:v6_path]) },
                                crosscheck_stats: {}, http: nil, publishing: true)
     end
 

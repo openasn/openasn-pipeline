@@ -35,6 +35,10 @@
 #       cache fields are well formed and carry nothing but cache keys,
 #       timestamps, hashes and statuses. It runs after assembly and before
 #       any upload (PRD §15.1, §16.1).
+#   G10. The published catalog agrees with the files beside it: every
+#       routed origin and every sidecar name has its row, AS numbers are
+#       public, and the manifest counts are the counts in the bytes
+#       (lib/catalog_gate.rb). It runs right after G7, on the same files.
 
 require "yaml"
 require "ipaddr"
@@ -81,7 +85,7 @@ module OpenASNPipeline
       artifacts
     end
 
-    # G7: the last gate before publication reads the candidate back from
+    # G7 reads the assembled candidate back from
     # disk. Everything it checks was true when each stage produced its file;
     # the point is that it is STILL true now, of the exact bytes an uploader
     # would send.

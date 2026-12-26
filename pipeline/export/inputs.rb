@@ -58,6 +58,7 @@ module OpenASNPipeline
         end
 
         def name_for(asn) = asn.nil? ? nil : @names[asn]
+        def to_h = @names.dup
       end
 
       Snapshot = Struct.new(:build_ts, :ipv4, :ipv6, :orgs, :artifacts, keyword_init: true) do
