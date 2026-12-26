@@ -104,8 +104,10 @@ module OpenASNPipeline
       countries = compiled[:countries] || {}
       flagged = flags_by_asn.filter_map { |asn, flags| asn if flags.nonzero? }
       asns = routed_asns(compiled).keys.union(flagged, org_names.keys, countries.keys)
-      unless asns.all? { |asn| asn.is_a?(Integer) && asn.between?(1, 0xFFFF_FFFF) }
-        Env.fail_stage!("asn-categories.csv: AS numbers must be positive 32-bit integers")
+      asns.each do |asn|
+        next if asn.is_a?(Integer) && asn.between?(1, 0xFFFF_FFFF)
+
+        Env.fail_stage!("asn-categories.csv: invalid AS number #{asn.inspect}, expected a positive 32-bit integer")
       end
       path = File.join(dir, "asn-categories.csv")
       CSV.open("#{path}.tmp", "wb") do |csv|

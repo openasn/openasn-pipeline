@@ -56,6 +56,7 @@ module OpenASNPipeline
     CATEGORY_NAMES = CATEGORY_CODES.invert.freeze
     ROLE_NAMES     = ROLE_CODES.invert.freeze
 
+    MIN_RECORDS = 90_000
     Record = Struct.new(:asn, :description, :country, :category, :network_role)
 
     module_function
@@ -67,7 +68,7 @@ module OpenASNPipeline
       count = strategy == :jq ? parse_with_jq(path, &block) : parse_with_stdlib(path, &block)
       # 123,392 ASNs measured 2026-07-04; the floor catches upstream
       # truncation or a schema change that yields empty records.
-      Env.fail_stage!("as.json produced only #{count} ASNs - upstream truncated or schema changed") if count < 90_000
+      Env.fail_stage!("as.json produced only #{count} ASNs - upstream truncated or schema changed") if count < MIN_RECORDS
       count
     end
 

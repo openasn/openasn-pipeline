@@ -309,10 +309,14 @@ module OpenASNPipeline
       Dir.mktmpdir do |dir|
         path = File.join(dir, "asn-categories.csv")
         File.write(path, "previous\n")
-        [0, -1, 2**32].each do |asn|
-          assert_raises(StageFailure) do
-            Publish.write_asn_categories_csv({ asn_meta: {} }, { flags_by_asn: { asn => Binary::FLAG_CDN } }, dir: dir)
+        { 0 => { flags_by_asn: { 0 => Binary::FLAG_CDN } },
+          -1 => { base_v6: [[0, 100, -1, 0]] },
+          2**32 => { org_names: { 2**32 => { "name" => "Too big" } } },
+          "123" => { countries: { "123" => { "cc" => "ES" } } } }.each do |invalid, input|
+          error = assert_raises(StageFailure) do
+            Publish.write_asn_categories_csv({}, { flags_by_asn: {} }.merge(input), dir: dir)
           end
+          assert_includes error.message, invalid.inspect
           assert_equal "previous\n", File.read(path)
         end
       end
