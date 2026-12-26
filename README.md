@@ -63,6 +63,7 @@ OPENASN_EXPORTS=all ruby pipeline/run.rb   # which portable exports to build (se
 rake test                        # unit tests (pure logic; no network, no data repo needed)
 rake 'lookup[8.8.8.8]'           # classify an IP against your local build
 rake 'diff[OLD,NEW,OUT]'         # which ranges changed core verdict or origin ASN between two builds
+rake 'evidence:index[out.json]'  # ASN -> the sourced override lines behind its flags, category, name, country
 rake overrides:candidates        # curation aid: writes candidate lists to build/work/
 rake licenses:check              # verify upstream license pins without building
 ```
@@ -93,6 +94,23 @@ ranges and addresses per family, and the verdict transitions ranked by
 addresses). Both builds go through the same projection as the portable
 exports, so a verdict here is the `core_verdict` an SQLite/CSV/MMDB consumer
 reads: Tier A only, never Tier B. The tool fetches and publishes nothing.
+### Evidence index
+
+`rake 'evidence:index[OUT.json]'` (or `ruby pipeline/tools/evidence_index.rb`)
+writes, for every ASN that a `data/overrides/` line touches, the line itself:
+file and line number, what it does to the build (`flag:vpn_provider`,
+`category:isp`, `org_name`, ...), the client rule it can surface as
+(`asn_vpn_provider`, `asn_category`, ...), every source URL on the line and
+its date. It reads the data repo the same way the build does
+(`OPENASN_DATA_REPO` or the sibling `../openasn`), validates it with the
+build's own loader, and records the data repo commit plus a
+`line_url_template` so each entry links to the exact line that was in force.
+
+The artifacts carry the flag bits a line produces, not the line. This index
+is the join back from (ASN, rule) to the evidence. It is operator tooling,
+not a release asset: nothing in the nightly writes or uploads it. On data
+repo `d6887bc1` it holds 3,015 ASNs and 5,350 entries (1.4 MB JSON, 177 KB
+gzipped).
 
 ## Portable exports
 
