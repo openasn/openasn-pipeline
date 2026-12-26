@@ -106,9 +106,19 @@ module OpenASNPipeline
       end
       if fallback
         s, k = fallback
+        # Through the cache client, not around it: it checks the RIB against
+        # the hash recorded at download and records the reuse, so the manifest
+        # lists this input as `fallback` (`offline` on an offline build).
+        begin
+          path = http.use_cached(k, offline: offline)
+        rescue StageFailure => e
+          Env.warn("routeviews: #{collector} slot #{slot} unavailable (#{reason}) and its cached RIB of slot #{s} " \
+                   "cannot stand in (#{e.message}) - skipping this collector")
+          return nil
+        end
         Env.warn("routeviews: #{collector} slot #{slot} unavailable (#{reason}) - FALLING BACK to its cached RIB " \
                  "of slot #{s} (#{((requested - slot_time(s)) / 3600).round}h older), stamped in manifest stats")
-        return { path: http.path_for(k), slot: s, key: k }
+        return { path: path, slot: s, key: k }
       end
       Env.warn("routeviews: #{collector} unavailable (#{reason}) and no cached RIB within " \
                "#{MAX_FALLBACK_AGE / 3600}h before slot #{slot} - skipping this collector")

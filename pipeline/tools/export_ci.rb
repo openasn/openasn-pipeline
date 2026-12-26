@@ -46,6 +46,7 @@ require_relative "../lib/env"
 require_relative "../lib/binary"
 require_relative "../lib/orgs"
 require_relative "../lib/release_assets"
+require_relative "../lib/source_evidence"
 require_relative "../export/contract"
 require_relative "../export/from_release"
 require_relative "../export/run"
@@ -81,10 +82,34 @@ module OpenASNPipeline
       # through verbatim rather than reconstructing it, which is exactly the
       # behavior under test: an export describes the fetches of the snapshot
       # it was built from.
+      #
+      # Two shapes on purpose. The first entry is what every manifest carried
+      # before the check and cache fields existed, and dated releases with
+      # that shape stay reproducible forever. The second carries the fields
+      # (lib/source_evidence.rb) with one input per cache status, a null date
+      # and a null hash among them, so the nested array and its nulls go
+      # through the metadata encoding, the SQLite `meta` table and the
+      # assembled manifest in every CI run.
       SOURCES = [
         { "id" => "synthetic-ci-fixture", "url" => "https://example.invalid/openasn-ci",
           "license" => "CC0-1.0", "license_sha256" => "cf" * 32,
-          "fetched_at" => "2026-09-09T00:00:00Z" }
+          "fetched_at" => "2026-09-09T00:00:00Z" },
+        { "id" => "synthetic-ci-cached-inputs", "url" => "https://example.invalid/openasn-ci-inputs",
+          "license" => "CC0-1.0", "license_sha256" => "ce" * 32,
+          "fetched_at" => "2026-09-01T00:00:00Z",
+          "checked_at" => nil, "cache_status" => "fallback",
+          "inputs" => [
+            { "key" => "synthetic/a-downloaded.txt", "fetched_at" => "2026-09-09T00:00:00Z",
+              "checked_at" => "2026-09-09T00:00:00Z", "sha256" => "a1" * 32, "cache_status" => "downloaded" },
+            { "key" => "synthetic/b-revalidated.txt", "fetched_at" => "2026-09-01T00:00:00Z",
+              "checked_at" => "2026-09-09T00:00:00Z", "sha256" => "b2" * 32, "cache_status" => "revalidated" },
+            { "key" => "synthetic/c-fallback.txt", "fetched_at" => "2026-09-02T00:00:00Z",
+              "checked_at" => "2026-09-08T00:00:00Z", "sha256" => "c3" * 32, "cache_status" => "fallback" },
+            { "key" => "synthetic/d-offline.txt", "fetched_at" => nil,
+              "checked_at" => nil, "sha256" => "d4" * 32, "cache_status" => "offline" },
+            { "key" => "synthetic/e-unknown.txt", "fetched_at" => "2026-09-03T00:00:00Z",
+              "checked_at" => nil, "sha256" => nil, "cache_status" => "unknown" }
+          ] }
       ].freeze
 
       # A file no released manifest carries today. It is registered as an
@@ -375,6 +400,7 @@ module OpenASNPipeline
         entries = manifest.fetch("files")
 
         check_manifest_entries!(candidate, entries)
+        check_source_evidence!(manifest, export: export)
         check_envelopes_absent!(entries)
         check_export_entries!(entries, resolved: resolved)
         check_old_native_client!(manifest, natives: natives)
@@ -439,6 +465,22 @@ module OpenASNPipeline
           Env.fail_stage!("manifest says #{name} is #{entry['bytes']} bytes/#{entry['sha256']}, " \
                           "the candidate holds #{bytes} bytes/#{sha}")
         end
+      end
+
+      # The catalogue reaches both ends unchanged: the assembled manifest and
+      # the export metadata (SQLite's meta.sources) hold the same list the
+      # synthetic release declared, old-shape and new-shape entries alike, and
+      # the new-shape one passes the validator the candidate gate runs.
+      def check_source_evidence!(manifest, export:)
+        declared = JSON.parse(JSON.generate(SOURCES))
+        unless manifest.fetch("sources") == declared
+          Env.fail_stage!("the assembled manifest's sources differ from the catalogue the release declared")
+        end
+        meta = JSON.parse(File.read(File.join(export, Export::Run::METADATA_NAME)))
+        unless JSON.parse(meta.fetch("sources")) == declared
+          Env.fail_stage!("the export metadata's sources differ from the catalogue the release declared")
+        end
+        SourceEvidence.validate!(manifest.fetch("sources"))
       end
 
       # A file cannot honestly carry its own hash, so neither envelope may
