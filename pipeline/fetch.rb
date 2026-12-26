@@ -17,8 +17,9 @@ require_relative "lib/routeviews"
 module OpenASNPipeline
   module Fetch
     # Cache keys are stable identifiers; the artifact manifest records the
-    # fetched_at + sha256 of each so every published build is traceable to
-    # exact input bytes.
+    # fetched_at, checked_at, sha256 and cache status of each (`sources[].inputs`,
+    # lib/source_evidence.rb) so every published build is traceable to exact
+    # input bytes.
     KEYS = {
       sapics_v4: "sapics/origin-asn-ipv4-num.csv",
       sapics_v6: "sapics/origin-asn-ipv6-num.csv",

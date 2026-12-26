@@ -45,6 +45,7 @@ require_relative "lib/orgs"
 require_relative "lib/countries"
 require_relative "lib/release_assets"
 require_relative "lib/sources"
+require_relative "lib/source_evidence"
 require_relative "lib/routeviews"
 require_relative "lib/license_gate"
 require_relative "lib/drift_gate"
@@ -147,8 +148,13 @@ module OpenASNPipeline
     # it is extracted from write_manifest because the exports need the same
     # array BEFORE a manifest exists: SQLite's `meta.sources` must mean
     # exactly what manifest.json's `sources` means, and two constructions of
-    # "the same" list are two lists (PRD §9). Shape and content are
-    # unchanged - write_manifest calls this and embeds the result verbatim.
+    # "the same" list are two lists (PRD §9). write_manifest calls this and
+    # embeds the result verbatim.
+    #
+    # The first five keys are what every manifest has carried, in the same
+    # order and with the same meaning. `checked_at`, `cache_status` and
+    # `inputs` follow them (lib/source_evidence.rb): additive, so a reader
+    # that picks its keys by name sees no difference.
     def source_provenance(build_id, http)
       pins = LicenseGate.load_pins
       Sources.catalog.map do |src|
@@ -156,7 +162,43 @@ module OpenASNPipeline
           id: src[:id], url: src[:url], license: src[:license],
           license_sha256: pins.dig(src[:id], "sha256"),
           fetched_at: fetched_at_for(src[:id], http, build_id)
-        }
+        }.merge(source_evidence(src[:id], http))
+      end
+    end
+
+    # What this build did to obtain a source, from the cache client's own
+    # record of this run. Nothing here is inferred: an input the client did
+    # not resolve in this run is `unknown`, whatever an earlier run saved.
+    def source_evidence(source_id, http)
+      return SourceEvidence.local if source_id == "openasn-overrides"
+      return SourceEvidence.summarize(http.as_block_inputs) if source_id == "ipverse-as-ip-blocks"
+
+      SourceEvidence.summarize(input_keys(source_id).map { |key| http.input_evidence(key) })
+    end
+
+    # The cache keys a source was read from: the same mapping fetched_at_for
+    # uses. Optional asblocks are recorded separately by the cache client.
+    # Like fetched_at_for, a mapping it does not know yields no evidence.
+    def input_keys(source_id)
+      return RouteViews.used_keys if source_id == "routeviews"
+
+      SOURCE_FETCH_KEYS.fetch(source_id, []).filter_map { |name| Fetch::KEYS[name] }
+    end
+
+    # One line for the build log, and a WARN per source that was built from a
+    # cached copy after a failed request. The manifest carries the same facts;
+    # this is so an operator reading the log does not have to open it.
+    def report_source_evidence(sources)
+      tracked = sources.select { |source| source[:cache_status] }
+      return if tracked.empty?
+
+      Env.log("provenance: #{tracked.map { |source| "#{source[:id]} #{source[:cache_status]}" }.join(', ')}")
+      tracked.each do |source|
+        stale = source[:inputs].select { |input| input[:cache_status] == SourceEvidence::FALLBACK }
+        next if stale.empty?
+
+        Env.warn("provenance: #{source[:id]} was built from a cached copy after a failed request " \
+                 "(#{stale.map { |input| input[:key] }.join(', ')}); manifest.json records cache_status=fallback")
       end
     end
 

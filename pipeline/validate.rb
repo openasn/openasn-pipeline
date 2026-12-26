@@ -30,9 +30,11 @@
 #       registered asset is still the bytes it was registered as, the
 #       manifest and SHA256SUMS describe exactly the registry (and never
 #       themselves), the export inventory equals what the dataset's export
-#       contract requires of this mode, and a native client can still
-#       resolve its own files out of the manifest. It runs after assembly
-#       and before any upload (PRD §15.1, §16.1).
+#       contract requires of this mode, a native client can still resolve
+#       its own files out of the manifest, and the per-source check and
+#       cache fields are well formed and carry nothing but cache keys,
+#       timestamps, hashes and statuses. It runs after assembly and before
+#       any upload (PRD §15.1, §16.1).
 
 require "yaml"
 require "ipaddr"
@@ -41,6 +43,7 @@ require_relative "lib/binary"
 require_relative "lib/classifier"
 require_relative "lib/orgs"
 require_relative "lib/drift_gate"
+require_relative "lib/source_evidence"
 require_relative "publish"
 
 module OpenASNPipeline
@@ -115,6 +118,7 @@ module OpenASNPipeline
 
       registry.require_exports!(mode.assets)
       check_export_identities!(on_disk)
+      check_source_evidence!(on_disk)
       # An old native client must still find its three artifacts and nothing
       # about the additive entries may stop it (PRD §15.3, test id U22).
       Publish.native_client_view(on_disk)
@@ -145,6 +149,16 @@ module OpenASNPipeline
                           "emits #{expected.inspect}")
         end
       end
+    end
+
+    # The per-source check and cache fields are either absent or complete,
+    # consistent and free of anything but cache keys, timestamps, hashes and
+    # the status vocabulary (lib/source_evidence.rb). A manifest that carried
+    # a host path or an upstream error in there would be published verbatim.
+    def check_source_evidence!(manifest)
+      SourceEvidence.validate!(manifest.fetch("sources"))
+    rescue StageFailure => e
+      Env.fail_stage!("G7: #{e.message}")
     end
 
     # G6: the orgs sidecar must resolve well-known ASNs to plausible names,

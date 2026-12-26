@@ -125,6 +125,7 @@ module OpenASNPipeline
                              publishing: ENV["PUBLISH"] == "1")
       Publish.prepare(normalized, compiled, dir: context.candidate_dir)
       context.sources = Publish.source_provenance(context.build_id, http)
+      Publish.report_source_evidence(context.sources)
 
       exports = export!(context: context, compiled: compiled)
       manifest, registry = Publish.assemble(context: context, compiled: compiled, artifacts: artifacts,
