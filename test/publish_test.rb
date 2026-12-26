@@ -575,6 +575,27 @@ module OpenASNPipeline
       refute_path_exists File.join(@candidate, "SHA256SUMS")
     end
 
+    def test_prepared_catalog_covers_both_binaries_and_agrees_with_manifest_counts
+      compiled = write_native_artifacts
+      with_stubs(export_stubs) { run_sequence(compiled, mode: "none", assets: []) }
+
+      manifest = JSON.parse(File.read(File.join(@candidate, "manifest.json")))
+      files = manifest.fetch("files").to_h { |entry| [entry.fetch("name"), entry.fetch("records")] }
+      table = CSV.read(File.join(@candidate, "asn-categories.csv"), headers: true)
+      assert_equal files.fetch("asn-categories.csv"), table.size
+      assert_equal files.fetch("openasn-orgs.bin"), table["org"].compact.size
+      assert_equal manifest.dig("stats", "countries"), table["country"].compact.size
+      assert_equal %w[100 200 300], table["asn"]
+      assert_equal "ES", table[1]["country"]
+      [compiled[:v4_path], compiled[:v6_path]].each do |path|
+        Binary::Artifact.new(path).each_base do |_, _, asn, _|
+          row = table.find { |r| r["asn"] == asn.to_s }
+          refute_nil row
+          assert_equal Orgs.read(compiled[:orgs_path], asn), row["org"]
+        end
+      end
+    end
+
     def test_the_same_sequence_does_reach_the_publisher_when_nothing_fails
       # The control the test above needs to mean anything: the same call,
       # the same stubs, an export mode that asks for no writer at all.
@@ -605,15 +626,12 @@ module OpenASNPipeline
       saved.each { |target, method_name, original| target.define_singleton_method(method_name, original) }
     end
 
-    # The stages that read a data-repo checkout. `prepare` still writes the
-    # three files it is responsible for, so the assembler downstream sees a
-    # real candidate rather than a hole.
+    # Supply the two repository documents, leaving the actual catalog
+    # writer, assembly and candidate checks in the exercised path.
     def export_stubs
-      [[Publish, :prepare, lambda { |_normalized, _compiled, dir:|
-        File.write(File.join(dir, "asn-categories.csv"), "asn,org,country,category,network_role,openasn_flags\n")
-        File.write(File.join(dir, "fetch-manifest.json"), %({"version":1}\n))
-        FileUtils.cp(@attribution, File.join(dir, "ATTRIBUTION.md"))
-      }],
+      manifest = File.join(@dir, "fetch-manifest.json")
+      File.write(manifest, %({"version":1}\n))
+      [[Env, :fetch_manifest_path, manifest],
        [Publish, :source_provenance, ->(_build_id, _http) { [] }],
        [Export::Run, :producer, ->(mode:) { { "ruby" => RUBY_VERSION, "mode" => mode } }],
        [Env, :attribution_path, @attribution]]
@@ -647,7 +665,13 @@ module OpenASNPipeline
       File.binwrite(paths[:orgs_path], orgs(100 => "Access A", 300 => "Six C"))
       # The candidate carries its own copy, the way compile.rb writes it.
       paths.each_value { |path| FileUtils.cp(path, File.join(@candidate, File.basename(path))) }
-      paths.merge(build_ts: BUILD_TS, dest: @candidate, flags_by_asn: {})
+      paths.merge(build_ts: BUILD_TS, dest: @candidate,
+                  base_v4: Binary::Artifact.new(paths[:v4_path]).each_base.to_a,
+                  base_v6: Binary::Artifact.new(paths[:v6_path]).each_base.to_a,
+                  flags_by_asn: { 100 => ISP_ACCESS, 300 => ISP_ACCESS },
+                  org_names: { 100 => { "name" => "Access A", "source" => "override" },
+                               300 => { "name" => "Six C", "source" => "override" } },
+                  countries: { 200 => { "cc" => "ES", "source" => "override" } })
     end
 
     def oasn(family, base: [])

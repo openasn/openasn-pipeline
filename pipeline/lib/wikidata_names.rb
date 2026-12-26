@@ -33,6 +33,7 @@
 require "json"
 require "uri"
 require_relative "env"
+require_relative "asn"
 
 module OpenASNPipeline
   module WikidataNames
@@ -66,8 +67,6 @@ module OpenASNPipeline
       ipgeolocation.io bigdatacloud.com radar.qrator.net radar.cloudflare.com
       caida.org db-ip.com ipverse.net
     ].freeze
-
-    MAX_ASN = 4_294_967_295
 
     module_function
 
@@ -146,13 +145,14 @@ module OpenASNPipeline
       s.empty? ? nil : s
     end
 
-    # "AS15169", "15169", " 15169 " -> 15169; ranges, junk, 0 -> nil.
+    # "AS15169", "15169", " 15169 " -> 15169. Drop special-use numbers
+    # here, before the same accepted items feed both names and countries.
     def parse_asn(v)
       s = v.to_s.strip.sub(/\AAS/i, "")
       return nil unless s.match?(/\A\d+\z/)
 
       n = s.to_i
-      n.between?(1, MAX_ASN) ? n : nil
+      Asn.public_number?(n) ? n : nil
     end
   end
 end

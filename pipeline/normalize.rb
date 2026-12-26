@@ -22,6 +22,7 @@ require "set"
 require_relative "lib/env"
 require_relative "lib/ipmath"
 require_relative "lib/asjson"
+require_relative "lib/asn"
 require_relative "lib/x4b_first_party"
 require_relative "lib/wikidata_names"
 require_relative "lib/wikidata_countries"
@@ -123,7 +124,9 @@ module OpenASNPipeline
 
     def parse_as_metadata(path)
       meta = {}
-      AsJson.each_record(path) { |rec| meta[rec.asn] = rec }
+      AsJson.each_record(path) { |rec| meta[rec.asn] = rec if Asn.public_number?(rec.asn) }
+      # An input can meet the raw row floor with repeated or unusable IDs.
+      Env.fail_stage!("as.json: only #{meta.size} distinct public ASNs") if meta.size < AsJson::MIN_RECORDS
       Env.log("as-metadata: #{meta.size} ASNs " \
               "(hosting=#{meta.count { |_, r| r.category == 'hosting' }}, " \
               "isp=#{meta.count { |_, r| r.category == 'isp' }})")
@@ -183,8 +186,13 @@ module OpenASNPipeline
       File.foreach(path).with_index do |line, i|
         next if i.zero? # header
 
-        asn = line.split(",", 2).first.to_i
-        asns << asn if asn.positive?
+        # A nonzero flag can supply a catalog row on its own. Never turn
+        # a malformed value like "123oops" into a flag on AS123.
+        number = line.partition(",").first.strip
+        next unless number.match?(/\A[0-9]{1,10}\z/)
+
+        asn = number.to_i
+        asns << asn if Asn.public_number?(asn)
       end
       Env.log("bad-asn-list: #{asns.size} ASNs")
       asns

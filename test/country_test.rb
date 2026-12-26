@@ -278,6 +278,50 @@ module OpenASNPipeline
   # CD-19d: an unrouted ASN is written only if it carries a field (org,
   # country, category/role or flag). The columns never change.
   class CsvRowSetTest < Minitest::Test
+    def test_published_facts_do_not_require_an_assignment_row
+      # Gaps in as-metadata must never suppress backbone origins or independently
+      # admitted fields. A zero from a cleared correction is not a field.
+      meta = { 64_507 => AsJson::Record.new(64_507, "Registry text", "DE", nil, nil) }
+      compiled = {
+        base_v4: [[0, 255, 64_502, 0], [256, 511, 64_502, 0]],
+        base_v6: [[0, 255, 64_496, 0], [256, 511, 64_502, 0]],
+        flags_by_asn: Hash.new(0).merge(64_505 => 0, 64_504 => Binary::FLAG_CDN, 64_503 => 1,
+                                       64_501 => AsJson::ROLE_CODES.fetch("stub") << Binary::ROLE_SHIFT),
+        org_names: { 64_502 => { "name" => "Both" }, 64_498 => { "name" => "Name, only" } },
+        countries: { 64_499 => { "cc" => "ES" }, 64_502 => { "cc" => "JP" } }
+      }
+
+      Dir.mktmpdir do |dir|
+        Publish.write_asn_categories_csv({ asn_meta: meta }, compiled, dir: dir)
+        rows = CSV.read(File.join(dir, "asn-categories.csv"), headers: true)
+        assert_equal %w[64496 64498 64499 64501 64502 64503 64504], rows["asn"]
+        assert_equal ["64496", nil, nil, nil, nil, ""], rows[0].fields
+        assert_equal ["64498", "Name, only", nil, nil, nil, ""], rows[1].fields
+        assert_equal ["64499", nil, "ES", nil, nil, ""], rows[2].fields
+        assert_equal ["64501", nil, nil, nil, "stub", ""], rows[3].fields
+        assert_equal ["64502", "Both", "JP", nil, nil, ""], rows[4].fields
+        assert_equal ["64503", nil, nil, "isp", nil, ""], rows[5].fields
+        assert_equal ["64504", nil, nil, nil, nil, "cdn"], rows[6].fields
+      end
+    end
+
+    def test_invalid_identifier_in_independent_input_cannot_replace_the_table
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "asn-categories.csv")
+        File.write(path, "previous\n")
+        { 0 => { flags_by_asn: { 0 => Binary::FLAG_CDN } },
+          -1 => { base_v6: [[0, 100, -1, 0]] },
+          2**32 => { org_names: { 2**32 => { "name" => "Too big" } } },
+          "123" => { countries: { "123" => { "cc" => "ES" } } } }.each do |invalid, input|
+          error = assert_raises(StageFailure) do
+            Publish.write_asn_categories_csv({}, { flags_by_asn: {} }.merge(input), dir: dir)
+          end
+          assert_includes error.message, invalid.inspect
+          assert_equal "previous\n", File.read(path)
+        end
+      end
+    end
+
     def test_unrouted_rows_without_any_field_are_not_written
       Dir.mktmpdir do |dir|
         old = OpenASNPipeline::DIST_DIR

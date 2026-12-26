@@ -9,6 +9,7 @@ require_relative "test_helper"
 require "tmpdir"
 require "csv"
 require_relative "../pipeline/lib/wikidata_names"
+require_relative "../pipeline/normalize"
 require_relative "../pipeline/lib/orgs"
 require_relative "../pipeline/publish"
 require_relative "../pipeline/tools/org_names_from_dossiers"
@@ -27,6 +28,43 @@ module OpenASNPipeline
     end
 
     def json(*bindings) = JSON.generate("head" => {}, "results" => { "bindings" => bindings })
+
+    def test_special_as_numbers_cannot_name_an_operator_or_link_its_country
+      public_numbers = [1, 23_455, 23_457, 64_495, 131_072, 4_199_999_999]
+      special = [0, 23_456, 64_496, 64_511, 64_512, 65_534, 65_535, 65_536, 65_551,
+                 65_552, 131_071, 4_200_000_000, 4_294_967_294, 4_294_967_295, 4_294_967_296]
+      statements = (public_numbers + special).map { |n| b("Q#{n}", "AS#{n}", label: "Network #{n}") }
+      names, stats = WikidataNames.parse(json(*statements))
+      assert_equal public_numbers, names.keys.sort
+      assert_equal special.length, stats["bad_asn"]
+    end
+
+    def test_untrusted_flag_and_metadata_inputs_cannot_create_special_or_malformed_asns
+      Dir.mktmpdir do |dir|
+        file = File.join(dir, "list.csv")
+        File.write(file, "ASN,Entity\n 15169 ,Example\n13335oops,Typo\n64512,Private\n4294967296,Overflow\n-1,Invalid\n")
+        assert_equal Set[15_169], Normalize.parse_bad_asn_csv(file)
+
+        metadata = File.join(dir, "metadata.json")
+        # Exercise the real input threshold without relaxing it for the fixture.
+        public_ids = 131_072...(131_072 + AsJson::MIN_RECORDS)
+        numbers = public_ids.to_a + [23_456, 65_534, 4_200_000_000]
+        File.write(metadata, numbers.map { |asn| { asn: asn } }.to_json)
+        records = Normalize.parse_as_metadata(metadata)
+        assert_equal public_ids.size, records.size
+        assert records.key?(public_ids.first)
+        assert records.key?(public_ids.last - 1)
+      end
+    end
+
+    def test_repeated_rows_cannot_satisfy_the_distinct_public_asn_floor
+      Dir.mktmpdir do |dir|
+        metadata = File.join(dir, "metadata.json")
+        File.write(metadata, "[" + (['{"asn":15169}'] * AsJson::MIN_RECORDS).join(",") + "]")
+        error = assert_raises(StageFailure) { Normalize.parse_as_metadata(metadata) }
+        assert_match(/only 1 distinct public ASNs/, error.message)
+      end
+    end
 
     def test_statement_rules
       names, stats = WikidataNames.parse(json(
