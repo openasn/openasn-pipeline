@@ -104,10 +104,20 @@ module OpenASNPipeline
     # Plain GET returning the body string (no cache). For small probe files
     # like upstream LICENSE files where we always want the live copy.
     def get!(url)
-      response = get_following_redirects(url, { "User-Agent" => USER_AGENT })
-      raise "HTTP #{response.code} for #{url}" unless response.is_a?(Net::HTTPSuccess)
+      # A transient outage must not change the license decision. Always
+      # verify a live response, never the stale fallback used by #fetch.
+      RETRIES.times do |attempt|
+        begin
+          response = get_following_redirects(url, { "User-Agent" => USER_AGENT })
+          return response.body if response.is_a?(Net::HTTPSuccess)
 
-      response.body
+          transient = response.is_a?(Net::HTTPServerError) || %w[408 429].include?(response.code)
+          raise "HTTP #{response.code} for #{url}" unless transient && attempt + 1 < RETRIES
+        rescue Net::OpenTimeout, Net::ReadTimeout, Errno::ECONNRESET, EOFError
+          raise if attempt + 1 == RETRIES
+        end
+        sleep(2**(attempt + 1))
+      end
     end
 
     # Like #fetch, but a 404 is a legitimate answer (nil), not a failure.
